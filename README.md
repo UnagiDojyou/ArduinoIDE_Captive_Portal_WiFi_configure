@@ -39,6 +39,15 @@ If it cannot be found, there is a high possibility that the FS settings are not 
 8. wait 30 second.
 9. Check LED status. If the slow blinking continues, please do "Reset WiFi Setting" and review your WiFi settings.
 
+### Change WiFi settings after setup (handleSetting)
+1. Access the URL (default is /setting.html)
+2. Change settings and press "Connect" button.
+
+### Board without WiFi + ESP8266 (Raspberry Pi Pico)
+* The ESP8266 (AT firmware, 115200 baud) works as the WiFi radio over UART0 (GPIO0/1), using the WiFiEspAT and WiFiWebServer libraries. See the RaspberryPiPico_ESP8266 example.
+* The sketch must include `<WiFiWebServer.h>` (the WiFiWebServer method definitions) once.
+* In AP mode the DNS captive portal is not available (no UDP); open http://192.168.4.1/setting.html directly.
+
 ### Reset WiFi Setting
 1. Press and hold the BOOT_SW for more than 5 seconds.<br>
 2. Release the BOOT_SW when the LED lights up.
