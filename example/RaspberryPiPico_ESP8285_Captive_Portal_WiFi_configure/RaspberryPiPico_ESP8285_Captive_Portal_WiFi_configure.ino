@@ -1,9 +1,9 @@
-//Raspberry Pi Pico (no WiFi) + ESP8266 over UART0 (GPIO0/1) as the WiFi radio
+//Raspberry Pi Pico (no WiFi) + ESP8285 over UART0 (GPIO0/1) as the WiFi radio
 //Before running:
 //Select Tools->Flash Size->(some size with a FS/filesystem)
-//The ESP8266 needs the AT firmware (115200 baud)
+//The ESP8285 needs the AT firmware (115200 baud)
 //Wiring: the arduino-pico core Serial1 is HW UART0 with TX=GPIO0 and RX=GPIO1 (default), so:
-//Pico GPIO0 (UART0 TX) -> ESP8266 RXD, Pico GPIO1 (UART0 RX) <- ESP8266 TXD, 3V3, GND
+//Pico GPIO0 (UART0 TX) -> ESP8285 RXD, Pico GPIO1 (UART0 RX) <- ESP8285 TXD, 3V3, GND
 //(the RP2040+ESP8285 board is wired this way internally)
 //The WiFiEspAT and WiFiWebServer libraries are required
 
@@ -18,9 +18,9 @@
 #include <LittleFS.h>
 
 #define BOOT_SW 12 //BOOT button pin (momentary switch between this pin and GND);
-                   //GPIO0/1 are used by the ESP8266 and must not be used as GPIOs
+                   //GPIO0/1 are used by the ESP8285 and must not be used as GPIOs
 
-//AT mode: Serial1 (HW UART0, GPIO0/1) to the ESP8266, debug output on Serial (USB CDC)
+//AT mode: Serial1 (HW UART0, GPIO0/1) to the ESP8285, debug output on Serial (USB CDC)
 //CPWiFi.begin() forces the proper module mode (AT+CWMODE) and initializes the driver
 //when it is not initialized yet
 CPWiFiConfigureWiFiEspAT CPWiFi(BOOT_SW, LED_BUILTIN, Serial1, Serial, true);
@@ -73,16 +73,16 @@ bool connectWiFi() {
 
 void setup() {
   Serial.begin(115200);   //USB CDC for the debug output
-  Serial1.begin(115200);  //HW UART0 (GPIO0/1) to the ESP8266
+  Serial1.begin(115200);  //HW UART0 (GPIO0/1) to the ESP8285
   delay(1000);
-  Serial.println("Pico+ESP8266 sample: starting WiFiEspAT");
+  Serial.println("Pico+ESP8285 sample: starting WiFiEspAT");
   if (!LittleFS.begin()) {
     Serial.println("Fail to start LittleFS");
   }
   //the CWMODE forcing and the WiFiEspAT driver init (AT+RST) are done by
   //CPWiFi.begin() (it uses the Serial1 passed to the constructor)
-  sprintf(CPWiFi.boardName, "Pico+ESP8266");
-  sprintf(CPWiFi.htmlTitle, "Capitive_Portal_WiFi_configure sample code on Raspberry Pi Pico + ESP8266");
+  sprintf(CPWiFi.boardName, "PicoESP8285");
+  sprintf(CPWiFi.htmlTitle, "Capitive_Portal_WiFi_configure sample code on Raspberry Pi Pico + ESP8285");
   if (!CPWiFi.begin()) {
     Serial.println("Fail to start Capitive_Portal_WiFi_configure");
     while (true) {}
