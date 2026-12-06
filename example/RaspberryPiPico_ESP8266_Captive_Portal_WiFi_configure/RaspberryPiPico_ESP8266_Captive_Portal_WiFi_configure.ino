@@ -5,7 +5,7 @@
 //Wiring: the arduino-pico core Serial1 is HW UART0 with TX=GPIO0 and RX=GPIO1 (default), so:
 //Pico GPIO0 (UART0 TX) -> ESP8266 RXD, Pico GPIO1 (UART0 RX) <- ESP8266 TXD, 3V3, GND
 //(the RP2040+ESP8285 board is wired this way internally)
-//The WiFiEspAT, WiFiWebServer and Functional-Vlpp libraries are required
+//The WiFiEspAT and WiFiWebServer libraries are required
 
 //Connect a momentary button between BOOT_SW (GPIO12) and GND; hold it for 5 seconds to
 //erase the saved WiFi settings and return to AP mode (works in STA mode and during the
@@ -13,7 +13,7 @@
 //readable by firmware.
 //note: on the arduino-pico core Serial is the USB CDC and Serial1 is the HW UART0 (GPIO0/1)
 #include <WiFiEspAT.h>
-#include <Captive_Portal_WiFi_connector.h>
+#include <Captive_Portal_WiFi_connector_WiFiEspAT.h>
 #include <WiFiWebServer.h> //the WiFiWebServer method definitions (include it once)
 #include <LittleFS.h>
 
@@ -23,7 +23,7 @@
 //AT mode: Serial1 (HW UART0, GPIO0/1) to the ESP8266, debug output on Serial (USB CDC)
 //CPWiFi.begin() forces the proper module mode (AT+CWMODE) and initializes the driver
 //when it is not initialized yet
-CPWiFiConfigure CPWiFi(BOOT_SW, LED_BUILTIN, Serial1, Serial, true);
+CPWiFiConfigureWiFiEspAT CPWiFi(BOOT_SW, LED_BUILTIN, Serial1, Serial, true);
 
 //Connect (or reconnect) to the saved WiFi settings: apply the settings, start the
 //association and wait up to 40 seconds (the LED blinks while waiting).

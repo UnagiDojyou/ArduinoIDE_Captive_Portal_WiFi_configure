@@ -1,10 +1,14 @@
 #include <Arduino.h>
+#include "Captive_Portal_WiFi_connector.h"
+
+//the native backend is only available on boards whose core provides the
+//WiFi/WebServer classes (see the header); the ESP8266-over-AT backend lives in
+//Captive_Portal_WiFi_connector_WiFiEspAT.cpp
+#if defined(CPWIFI_NATIVE)
 #include <LittleFS.h>
 #if defined(ESP32)
   #include <esp_mac.h>
 #endif
-//the WiFi and web server headers are included by the library header (core dependent)
-#include "Captive_Portal_WiFi_connector.h"
 
 CPWiFiConfigure::CPWiFiConfigure(int _buttonPin, int _ledPin)
   : CPWiFiConfigure(_buttonPin, _ledPin, false) {
@@ -17,36 +21,16 @@ CPWiFiConfigure::CPWiFiConfigure(int _buttonPin, int _ledPin, Stream& port)
 }
 
 CPWiFiConfigure::CPWiFiConfigure(int _buttonPin, int _ledPin, bool _internet)
-  : internet(_internet), server(80)
-#if !defined(CPWIFI_AT)
-  , dnsServer()
-#endif
-  , CPSerial(Serial) {
+  : internet(_internet), server(80), dnsServer(), CPSerial(Serial) {
   ENSerial = false; //no Serial output
   initPins(_buttonPin, _ledPin);
 }
 
 CPWiFiConfigure::CPWiFiConfigure(int _buttonPin, int _ledPin, Stream& port, bool _internet)
-  : internet(_internet), server(80)
-#if !defined(CPWIFI_AT)
-  , dnsServer()
-#endif
-  , CPSerial(port) {
+  : internet(_internet), server(80), dnsServer(), CPSerial(port) {
   ENSerial = true;
   initPins(_buttonPin, _ledPin);
 }
-
-#if defined(CPWIFI_AT)
-//AT mode: an ESP8266 over AT commands (a board without WiFi); atSerial is the
-//serial connected to the module, port the debug Serial. begin() initializes the
-//driver (and forces the proper module mode) when it is not initialized yet.
-CPWiFiConfigure::CPWiFiConfigure(int _buttonPin, int _ledPin, Stream& atSerial, Stream& port, bool _internet)
-  : internet(_internet), server(80), CPSerial(port) {
-  this->atSerial = &atSerial;
-  ENSerial = true;
-  initPins(_buttonPin, _ledPin);
-}
-#endif
 
 //decode the pin numbers: a negative number means the opposite pull
 //(led: pullup, button: pulldown)
@@ -146,33 +130,6 @@ bool CPWiFiConfigure::begin() {
     Serialprintln("[CPWiFiConfigure] SPIFFS failed, or not present");
     return false;
   }
-#if defined(CPWIFI_AT)
-  //AT mode: when the caller did not initialize the driver yet (WiFi.init()), force a
-  //clean, known module mode and initialize the driver (AT+RST). The module persists
-  //its own WiFi mode and AP config across resets (AT+CWMODE= is persistent in the
-  //official AT firmware), and the driver's joinAP() keeps the SoftAP on; a module
-  //left in AP mode (for example a factory AP) would keep advertising after the board
-  //connected to the WiFi. The CWMODE forcing must happen before the driver init, so
-  //the module boots with this mode and the driver reads it fresh:
-  //  no saved settings (AP phase) -> AT+CWMODE=2 (AP only)
-  //  saved settings (STA phase)   -> AT+CWMODE=1 (STA only, AP off)
-  //isInitialized(): pure state query (no UART access) - safe before init.
-  //Do NOT use staStatus() here: it calls maintain()->readRX(), which
-  //dereferences the (still null) serial port and crashes the board
-  if (atSerial && !EspAtDrv.isInitialized()) {
-    bool haveSettings = LittleFS.exists(wifi_config);
-    Serialprintln(haveSettings ? "forcing module to STA-only mode: AT+CWMODE=1"
-                               : "forcing module to AP-only mode: AT+CWMODE=2");
-    atSerial->println(haveSettings ? "AT+CWMODE=1" : "AT+CWMODE=2");
-    delay(700);
-    while (atSerial->available()) atSerial->read(); //drain the module's answer (OK/ERROR)
-    if (!WiFi.init(*atSerial)) {
-      Serialprintln("[CPWiFiConfigure] AT driver init failed (ESP8266 not responding) - check the wiring and baud rate");
-      LittleFS.end();
-      return false;
-    }
-  }
-#endif
   if (LittleFS.exists(wifi_config)) {
     softAP = false;
     Serialprintln("[CPWiFiConfigure] Config exist");
@@ -223,38 +180,15 @@ bool CPWiFiConfigure::begin() {
     WiFi.softAP(softSSID);
     Serialprint("[CPWiFiConfigure] AP IP address: ");
     Serialprintln(WiFi.softAPIP().toString());
-#if !defined(CPWIFI_AT)
     IPAddress IP = WiFi.softAPIP();
 
     //the settings page routes are registered by handleSetting() (first call, default URL "/setting.html")
 
-    dnsServer.start(53, "*", IP); //the DNS captive portal (not available on a board without WiFi)
-#else
-    //captive portal DNS: the client's DNS query is addressed to the module's AP IP, so
-    //bind UDP port 53 on the module and answer every A query with that IP (handleDns());
-    //the client's captive portal check then reaches the settings page
-    bool dnsUp = dnsUdp.begin(53);
-    if (!dnsUp && atSerial) {
-      //older AT firmware needs UDP enabled explicitly
-      Serialprintln("AT+UDP=1");
-      atSerial->println("AT+UDP=1");
-      delay(300);
-      while (atSerial->available()) atSerial->read();
-      dnsUp = dnsUdp.begin(53);
-    }
-    Serialprint("[CPWiFiConfigure] captive portal DNS: ");
-    if (dnsUp) {
-      Serialprintln("UDP 53 on " + WiFi.softAPIP().toString());
-    } else {
-      Serialprintln("not started (open the portal by IP: http://" + WiFi.softAPIP().toString() + "/setting.html)");
-    }
-#endif
+    dnsServer.start(53, "*", IP); //the DNS captive portal
+
     int count = 0;
     unsigned long graceUntil = 0; //the AP stays up for a while after a submission
     while (softAP || millis() < graceUntil) {
-#if defined(CPWIFI_AT)
-      handleDns(); //answer the captive portal DNS queries (non-blocking)
-#endif
       //serves the settings page (the web server is started here on the first call);
       //returns true once after a successful submission
       if (handleSetting() && graceUntil == 0) {
@@ -281,18 +215,10 @@ bool CPWiFiConfigure::begin() {
     settingReady = false; //the routes were registered on the library's server; the next
                           //handleSetting() re-registers them (it may use the application's server)
     LittleFS.end();
-#if !defined(CPWIFI_AT)
     dnsServer.stop();
-#else
-    dnsUdp.stop();
-#endif
     server.stop(); //handleSetting() in loop() starts the web server again when needed
     serverStarted = false;
-#if defined(CPWIFI_AT)
-    WiFi.softAPdisconnect();
-#else
     WiFi.softAPdisconnect(true);
-#endif
 
     return true;
   }
@@ -349,7 +275,7 @@ void CPWiFiConfigure::createHTML() {
   <input type=\"text\" name=\"Gateway\" value=\"%s\"><br>\
   <input type=\"submit\" value=\"Connect\">\
   </form></body></html>",
-             htmlTitle, htmlTitle, baseMacChar, errorLine, vSSID, vHost, dhcpChecked, staticChecked, vDNS, vIP, vSub, vGW);
+              htmlTitle, htmlTitle, baseMacChar, errorLine, vSSID, vHost, dhcpChecked, staticChecked, vDNS, vIP, vSub, vGW);
   } else {
     //local mode: the DNS and default gateway fields are hidden (the subnet mask field is still shown)
     snprintf(rootHTLM, 2048, "<!DOCTYPE html><html><head><title>%s</title>\
@@ -373,7 +299,7 @@ void CPWiFiConfigure::createHTML() {
   <input type=\"text\" name=\"Subnet\" value=\"%s\"><br>\
   <input type=\"submit\" value=\"Connect\">\
   </form></body></html>",
-             htmlTitle, htmlTitle, baseMacChar, errorLine, vSSID, vHost, dhcpChecked, staticChecked, vIP, vSub);
+              htmlTitle, htmlTitle, baseMacChar, errorLine, vSSID, vHost, dhcpChecked, staticChecked, vIP, vSub);
   }
   if (softAP) {
   snprintf(submitHTML, 1000, "<!DOCTYPE html><html><head><title>%s</title>\
@@ -383,16 +309,16 @@ void CPWiFiConfigure::createHTML() {
 <p>Attempts to connect to WiFi after 10 seconds.</p>\
 <p>When LED blinks at 1 second intervals, %s is trying to connect to WiFi.<br>\
 If it continues for a long time, press and hold the reset button for more than %d seconds and setting WiFi again.</p>\
-</body></html>",  
-           htmlTitle, htmlTitle, baseMacChar, boardName, pressTime / 100);  
+</body></html>",
+            htmlTitle, htmlTitle, baseMacChar, boardName, pressTime / 100);
   } else {
 snprintf(submitHTML, 1000, "<!DOCTYPE html><html><head><title>%s</title>\
 <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"></head><body>\
 <h2>%s</h2>\
 <p>MACaddress<br>%s</p>\
 <p>Settings saved. Reboot the board to apply the new settings.</p>\
-</body></html>",  
-           htmlTitle, htmlTitle, baseMacChar);  
+</body></html>",
+            htmlTitle, htmlTitle, baseMacChar);
   }
 }
 
@@ -471,9 +397,7 @@ bool CPWiFiConfigure::handleSetting(CPWebServer* srv, const char* pageUrl) {
   }
   srv->handleClient();
   if (softAP) {
-#if !defined(CPWIFI_AT)
     dnsServer.processNextRequest();
-#endif
   }
   bool changed = settingChanged;
   settingChanged = false;
@@ -614,65 +538,4 @@ void CPWiFiConfigure::handleSubmit(CPWebServer* srv) {
       }
 }
 
-#if defined(CPWIFI_AT)
-//Captive portal DNS for a board without WiFi (UDP 53 on the SoftAP):
-//every A query is answered with the AP IP, so the client's captive portal check
-//(e.g. http://example.com) resolves to the settings page. Non-A queries get a
-//NOERROR answer without records.
-void CPWiFiConfigure::handleDns() {
-  if (dnsUdp.parsePacket() <= 0) {
-    return; //no query waiting
-  }
-  int len = dnsUdp.available();
-  if (len <= 0 || len > 128) {
-    return; //unexpected query size
-  }
-  uint8_t q[128];
-  dnsUdp.read(q, len);
-  uint16_t flags = (uint16_t(q[2]) << 8) | q[3];
-  uint16_t qdcount = (uint16_t(q[4]) << 8) | q[5];
-  if (qdcount == 0) {
-    return;
-  }
-  //walk the question name (from offset 12) to find the QTYPE
-  int off = 12;
-  while (off < 120) {
-    if (q[off] == 0) { off++; break; }
-    if (q[off] & 0xC0) { off += 2; break; }
-    off += q[off] + 1;
-  }
-  if (off + 4 > int(sizeof(q))) {
-    return; //malformed or truncated question
-  }
-  uint16_t qtype = (uint16_t(q[off]) << 8) | q[off + 1];
-  int qLen = off + 4 - 12;
-  if (qLen > 60) {
-    return; //name too long to echo back
-  }
-  uint8_t r[128];
-  r[0] = q[0]; r[1] = q[1]; //ID (copy)
-  r[2] = uint8_t((flags | 0x8000) >> 8); r[3] = uint8_t(flags | 0x8000); //QR=1 (RD copied)
-  bool answer = (qtype == 1); //A records only
-  r[4] = 0; r[5] = 1;  //QDCOUNT
-  r[6] = uint8_t(answer); r[7] = 0;  //ANCOUNT
-  r[8] = 0; r[9] = 0;   //NSCOUNT
-  r[10] = 0; r[11] = 0; //ARCOUNT
-  memcpy(&r[12], &q[12], qLen); //question (copy)
-  int p = 12 + qLen;
-  if (answer) {
-    IPAddress apIP = WiFi.softAPIP();
-    r[p++] = 0xC0; r[p++] = 0x0C; //name = pointer to the question name
-    r[p++] = 0; r[p++] = 1;       //type A
-    r[p++] = 0; r[p++] = 1;       //class IN
-    r[p++] = 0; r[p++] = 0; r[p++] = 0; r[p++] = 60; //TTL 60s
-    r[p++] = 0; r[p++] = 4;       //RDLENGTH
-    r[p++] = apIP[0]; r[p++] = apIP[1]; r[p++] = apIP[2]; r[p++] = apIP[3];
-  }
-  //the sender of the query (AT+CIPSTATUS for this UDP link)
-  IPAddress remoteIP = dnsUdp.remoteIP();
-  uint16_t remotePort = dnsUdp.remotePort();
-  dnsUdp.beginPacket(remoteIP, remotePort);
-  dnsUdp.write(r, p);
-  dnsUdp.endPacket();
-}
-#endif
+#endif //CPWIFI_NATIVE
