@@ -29,26 +29,11 @@ CPWiFiConfigureWiFiEspAT CPWiFi(BOOT_SW, LED_BUILTIN, Serial1, Serial, true);
 //association and wait up to 40 seconds (the LED blinks while waiting).
 //Returns true when connected, false on timeout.
 bool connectWiFi() {
-  bool hostnameSet = false;
   if (CPWiFi.staHostname.length() > 0) {
     //WiFiEspAT sends AT+CWHOSTNAME (AT firmware v1.7.6+ or LoBo AT); older official AT
-    //firmware has no hostname command and returns false -> the hostname is not applied
-    hostnameSet = WiFi.setHostname(CPWiFi.staHostname.c_str());
-    if (!hostnameSet) {
+    //firmware has no hostname command and returns false -> the hostname is not applied.
+    if (!WiFi.setHostname(CPWiFi.staHostname.c_str())) {
       Serial.println("hostname not applied (AT+CWHOSTNAME unsupported by this AT firmware?)");
-    } else {
-      Serial.printf("hostname set: %s\n", CPWiFi.staHostname.c_str());
-    }
-  }
-  if (hostnameSet) {
-    //reset the module before joining: if the AT firmware stores the hostname, it is
-    //applied to the DHCP request made by CWJAP after the reset; if the router still
-    //shows the default hostname (ESP-xxxxxx) afterwards, this AT firmware does not
-    //apply the STA hostname
-    Serial.println("resetting the module to apply the hostname (WiFi.init)");
-    if (!WiFi.init(Serial1)) {
-      Serial.println("WiFi re-init Fail.");
-      return false;
     }
   }
   if (CPWiFi.staIPMode == "static") {
