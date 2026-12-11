@@ -110,11 +110,19 @@ void setup() {
 }
 
 void loop() {
-  //reconnect if the link was lost (no board reboot needed);
-  if (WiFi.status() != WL_CONNECTED) {
-    Serial.println("WiFi disconnected. reconnecting...");
-    WiFi.disconnect();
-    connectWiFi();
+  //reconnect if the link was lost (no board reboot needed).
+  //Check the link at most every 2 seconds: on the AT backend WiFi.status() costs a
+  //full AT+CIPSTATUS round trip over the UART, and checking on every loop iteration
+  //keeps the module busy with AT traffic all the time, which degrades its handling
+  //of the web server's TCP connections.
+  static unsigned long lastStatusCheck = 0;
+  if (millis() - lastStatusCheck > 2000) {
+    lastStatusCheck = millis();
+    if (WiFi.status() != WL_CONNECTED) {
+      Serial.println("WiFi disconnected. reconnecting...");
+      WiFi.disconnect();
+      connectWiFi();
+    }
   }
   if (CPWiFi.handleSetting("/setting.html") || CPWiFi.readButton()) {
     //new settings were submitted (reboot to apply them), or the BOOT button was held

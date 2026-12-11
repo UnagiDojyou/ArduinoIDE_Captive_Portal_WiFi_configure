@@ -527,7 +527,7 @@ bool CPWiFiConfigureWiFiEspAT::handleSetting(CPWebServer* srv, const char* pageU
     srv->onNotFound(CPWebServer::THandlerFunction()); //empty handler = the core's built-in 404
   }
   if (internal && !serverStarted) {
-    server.begin();
+    server.begin(5, 60); //max connect:5, timeout 60 second
     serverStarted = true;
   }
   srv->handleClient();
